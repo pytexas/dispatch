@@ -9,11 +9,16 @@ import logging
 from temporalio.client import Client
 from temporalio.worker import Worker
 
+from meetup_dispatch.activities import (
+    create_discord_event,
+    post_marketing_webhook,
+    post_organizers_webhook,
+)
+from meetup_dispatch.workflow import MonthlyMeetupDispatch
 from pretix_discord.config import load_config
 from pretix_discord.discord_activities import send_discord_webhook
 from pretix_discord.pretix_activities import fetch_pretix_order
 from pretix_discord.workflow import PretixWebhookWorkflow
-
 
 logging.basicConfig(
     level=logging.INFO,
@@ -37,10 +42,13 @@ async def main() -> None:
     worker = Worker(
         client,
         task_queue=config.temporal_task_queue,
-        workflows=[PretixWebhookWorkflow],
+        workflows=[PretixWebhookWorkflow, MonthlyMeetupDispatch],
         activities=[
             fetch_pretix_order,
             send_discord_webhook,
+            post_marketing_webhook,
+            post_organizers_webhook,
+            create_discord_event,
         ],
     )
     await worker.run()
