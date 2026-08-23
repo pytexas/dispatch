@@ -1,6 +1,13 @@
-# pretix-discord
+# dispatch
 
-Middleware that listens for [pretix](https://pretix.eu) webhook notifications and posts formatted order summaries to a Discord channel via webhook.
+PyTexas's communications dispatch service, powered by [Temporal](https://temporal.io).
+It currently runs two workflows:
+
+1. **Pretix orders**: listens for [pretix](https://pretix.eu) webhook notifications and posts formatted order summaries to a Discord channel.
+2. **Monthly meetup dispatch**: announces a booked meetup across channels; creates the Discord scheduled event and posts the asset handoff to the marketing channel and a setup summary to the organizers channel.
+   Started from the CLI by the meetup repo's `/meetup-update` automation.
+
+## Pretix Orders
 
 When a new order is placed in pretix, this service:
 
@@ -41,9 +48,38 @@ src/pretix_discord/
 ├── main.py                # FastAPI/uvicorn entrypoint
 ├── models.py              # All dataclasses (orders, embeds, inputs)
 ├── pretix_activities.py   # Fetch and parse pretix orders
-├── worker.py              # Temporal worker entrypoint
+├── worker.py              # Temporal worker entrypoint (registers both workflows)
 └── workflow.py            # Workflow: fetch -> format -> send
+
+src/meetup_dispatch/
+├── activities.py          # Webhook posts, Discord event creation, message formatting
+├── config.py              # Meetup settings loaded from environment variables
+├── models.py              # Dispatch input, activity inputs, result
+└── workflow.py            # Workflow: create event -> post marketing -> post organizers
 ```
+
+## Monthly Meetup Dispatch
+
+The meetup workflow is started manually (by the meetup repo's automation) once the month's assets exist:
+
+```bash
+temporal workflow start \
+  --task-queue pretix-discord \
+  --type MonthlyMeetupDispatch \
+  --workflow-id "meetup-dispatch-2026-08" \
+  --input '{"month": "August 2026",
+            "date_display": "Tuesday, August 4 at 8:00 PM Central",
+            "start_time_utc": "2026-08-05T01:00:00Z",
+            "end_time_utc": "2026-08-05T02:00:00Z",
+            "talk_title": "...", "speaker_name": "...", "promo_blurb": "...",
+            "canva_link": "...", "card_png_link": "...", "run_of_show_link": "...",
+            "attendance_form_link": "...", "questions_form_link": "...",
+            "still_manual": "Canva page title rename, meetup.com event"}'
+```
+
+Inputs are links and strings only, never file bytes: Temporal caps a payload at 2MB, so the card image is passed as a Drive link.
+The Discord event is created as an external event with the location text "PyTexas Stage" (stage-linked events have an audio quality bug).
+If `PYTEXAS_DISCORD_BOT_TOKEN` is not configured, the event is skipped with a note and both webhook posts still go out with a TBD event link.
 
 ## Prerequisites
 
@@ -62,11 +98,20 @@ cp .env.example .env
 
 ### Required variables
 
-| Variable              | Description                                      |
-|-----------------------|--------------------------------------------------|
-| `PRETIX_API_TOKEN`    | API token from your pretix organizer account     |
-| `DISCORD_WEBHOOK_URL` | Full Discord webhook URL for the target channel  |
-| `DOMAIN`              | Public domain for this service (used by Caddy for TLS) |
+| Variable                     | Description                                      |
+|------------------------------|--------------------------------------------------|
+| `PRETIX_API_TOKEN`           | API token from your pretix organizer account     |
+| `DISCORD_WEBHOOK_URL`        | Full Discord webhook URL for the pretix order channel |
+| `DOMAIN`                     | Public domain for this service (used by Caddy for TLS) |
+| `PYTEXAS_MARKETING_WEBHOOK`  | Webhook URL for the marketing channel (meetup dispatch) |
+| `PYTEXAS_MEETUP_WEBHOOK`     | Webhook URL for the meetup organizers channel (meetup dispatch) |
+
+### Optional meetup dispatch variables
+
+| Variable                     | Default               | Description                          |
+|------------------------------|-----------------------|--------------------------------------|
+| `PYTEXAS_DISCORD_BOT_TOKEN`  | unset                 | Bot token with Manage Events; event creation is skipped without it |
+| `PYTEXAS_GUILD_ID`           | `1012382914035597372` | PyTexas Discord guild ID             |
 
 ### Optional variables
 
@@ -90,8 +135,8 @@ curl -fsSL https://get.docker.com | sh
 ### 2. Clone and configure
 
 ```bash
-git clone https://github.com/PyTexas/pretix-discord.git
-cd pretix-discord
+git clone https://github.com/pytexas/dispatch.git
+cd dispatch
 cp .env.example .env
 # Edit .env with your values
 ```
