@@ -43,7 +43,7 @@ pretix --POST--> FastAPI (api.py) --starts workflow--> Temporal
 - **`*_activities.py`** naming convention for files containing Temporal activities.
 - **`format_discord_embed`** is a plain function, not a Temporal activity — it's pure deterministic logic with no I/O, so it runs directly in the workflow.
 - **Async activities** use `httpx.AsyncClient` (async-safe). No `ThreadPoolExecutor` needed.
-- **Default Temporal RetryPolicy** — no custom retry config unless there's a domain-specific reason.
+- **Retry policy** — no custom retry config unless there's a domain-specific reason. The pretix workflow has one: its activities retry for about 24 hours (`maximum_attempts=871` over the default backoff, spelled out in `RETRY_POLICY`) so a dead order or deleted Discord webhook ends as a failed workflow instead of retrying forever. Bounded by attempts, not wall time, so a stalled worker burns no budget. `meetup_dispatch` keeps its own `maximum_attempts=5`.
 - **Workflow file** (`workflow.py`) imports activities and models through `workflow.unsafe.imports_passed_through()` for sandbox compatibility. Keep this file minimal.
 
 ### Temporal specifics
