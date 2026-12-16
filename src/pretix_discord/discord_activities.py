@@ -30,7 +30,11 @@ def format_discord_embed(order: PretixOrder) -> DiscordPayload:
     """
     fields = [
         DiscordField(name="Order total", value=order.total, inline=True),
-        DiscordField(name="Email", value=order.email, inline=True),
+        DiscordField(
+            name="Attendees",
+            value="\n".join(order.attendees) or "Not provided",
+            inline=True,
+        ),
         DiscordField(
             name="Purchased products",
             value="\n".join(order.line_items),

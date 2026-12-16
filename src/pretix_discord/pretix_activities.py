@@ -62,12 +62,19 @@ def parse_pretix_order(
 
     line_items = [f"{count}x {name}" for name, count in item_counts.items()]
 
+    # Distinct attendee names in ticket order, falling back to the invoice name
+    attendee_names = [(pos.get("attendee_name") or "").strip() for pos in positions]
+    invoice_name = ((data.get("invoice_address") or {}).get("name") or "").strip()
+    attendees = list(dict.fromkeys(name for name in attendee_names if name))
+    if not attendees and invoice_name:
+        attendees = [invoice_name]
+
     return PretixOrder(
         code=data["code"],
-        email=data["email"],
         total=total,
         event_name=event_name,
         line_items=line_items,
+        attendees=attendees,
     )
 
 

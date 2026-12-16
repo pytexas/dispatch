@@ -3,19 +3,32 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any  # noqa: F401 - needed for raw JSON dict types
 
 
 @dataclass(frozen=True)
 class PretixOrder:
-    """Parsed pretix order with display-ready fields."""
+    """Parsed pretix order with display-ready fields.
+
+    The buyer's email is left out on purpose: this is an activity result, so
+    every field here is stored in Temporal workflow history.
+
+    Attributes:
+        code: Pretix order code.
+        total: Order total formatted for display, e.g. ``$99.00``.
+        event_name: Display name of the event.
+        line_items: Product lines such as ``2x Individual - In Person``.
+        attendees: Distinct attendee names in order, empty when pretix has
+            none. Defaults to empty so results recorded before this field
+            existed still decode on replay.
+    """
 
     code: str
-    email: str
     total: str
     event_name: str
     line_items: list[str]
+    attendees: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
