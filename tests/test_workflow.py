@@ -26,10 +26,10 @@ from pretix_discord.workflow import PretixWebhookWorkflow
 
 SAMPLE_ORDER = PretixOrder(
     code="T0AF2",
-    email="buyer@example.com",
     total="$99.00",
     event_name="PyTexas 2025",
     line_items=["1x Individual - In Person"],
+    attendees=["Test User"],
 )
 
 EXPECTED_PAYLOAD = format_discord_embed(SAMPLE_ORDER)

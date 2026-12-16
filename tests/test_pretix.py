@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from unittest.mock import patch
 
 import httpx
 import pytest
 import respx
+from temporalio.converter import DataConverter
 
 from pretix_discord.models import FetchOrderInput, PretixOrder
 from pretix_discord.pretix_activities import (
@@ -21,14 +23,15 @@ from pretix_discord.pretix_activities import (
 def _make_order_response(
     *,
     code: str = "T0AF2",
-    email: str = "buyer@example.com",
     total: str = "99.00",
     event: str = "pytexas-2025",
     positions: list[dict[str, object]] | None = None,
+    invoice_address: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Build a realistic pretix order API response dict.
 
-    Matches the real pretix API shape: item/variation are IDs, not names.
+    Matches the real pretix API shape: item/variation are IDs, not names,
+    and the buyer's email sits beside the attendee data the parser reads.
     """
     if positions is None:
         positions = [
@@ -42,10 +45,11 @@ def _make_order_response(
         ]
     return {
         "code": code,
-        "email": email,
+        "email": "buyer@example.com",
         "total": total,
         "event": event,
         "positions": positions,
+        "invoice_address": invoice_address,
     }
 
 
@@ -99,10 +103,60 @@ class TestParsePretixOrder:
 
         assert isinstance(order, PretixOrder)
         assert order.code == "T0AF2"
-        assert order.email == "buyer@example.com"
         assert order.total == "$99.00"
         assert order.event_name == "pytexas-2025"
         assert order.line_items == ["1x Individual - In Person"]
+        assert order.attendees == ["Test User"]
+
+    def test_does_not_carry_the_buyer_email(self) -> None:
+        data = _make_order_response()
+        order = parse_pretix_order(data, {100: "Ticket"}, {})
+
+        field_names = {field.name for field in dataclasses.fields(order)}
+        assert "email" not in field_names
+        assert "buyer@example.com" not in repr(order)
+
+    def test_lists_distinct_attendee_names_in_order(self) -> None:
+        positions: list[dict[str, object]] = [
+            {"id": 1, "item": 100, "variation": None, "attendee_name": "Ada Lovelace"},
+            {"id": 2, "item": 100, "variation": None, "attendee_name": None},
+            {"id": 3, "item": 100, "variation": None, "attendee_name": "Grace Hopper"},
+            {"id": 4, "item": 200, "variation": None, "attendee_name": "Ada Lovelace"},
+            {"id": 5, "item": 200, "variation": None, "attendee_name": "  "},
+            {"id": 6, "item": 200, "variation": None},
+        ]
+        data = _make_order_response(positions=positions)
+        order = parse_pretix_order(data, {}, {})
+
+        assert order.attendees == ["Ada Lovelace", "Grace Hopper"]
+
+    def test_falls_back_to_invoice_name_without_attendee_names(self) -> None:
+        positions: list[dict[str, object]] = [
+            {"id": 1, "item": 100, "variation": None, "attendee_name": None},
+        ]
+        data = _make_order_response(
+            positions=positions,
+            invoice_address={"name": "Katherine Johnson", "company": ""},
+        )
+        order = parse_pretix_order(data, {}, {})
+
+        assert order.attendees == ["Katherine Johnson"]
+
+    def test_attendee_names_win_over_invoice_name(self) -> None:
+        data = _make_order_response(invoice_address={"name": "Billing Contact"})
+        order = parse_pretix_order(data, {}, {})
+
+        assert order.attendees == ["Test User"]
+
+    def test_no_names_anywhere_gives_no_attendees(self) -> None:
+        positions: list[dict[str, object]] = [
+            {"id": 1, "item": 100, "variation": None, "attendee_name": None},
+        ]
+        without_invoice = _make_order_response(positions=positions)
+        blank_invoice = _make_order_response(positions=positions, invoice_address={"name": ""})
+
+        assert parse_pretix_order(without_invoice, {}, {}).attendees == []
+        assert parse_pretix_order(blank_invoice, {}, {}).attendees == []
 
     def test_handles_multiple_line_items(self) -> None:
         positions: list[dict[str, object]] = [
@@ -138,6 +192,30 @@ class TestParsePretixOrder:
 
         with pytest.raises(ValueError, match="code"):
             parse_pretix_order(data, {}, {})
+
+
+class TestPretixOrderHistoryCompatibility:
+    def test_decodes_a_result_recorded_before_attendees_existed(self) -> None:
+        # Workflow histories recorded before this change hold an email key and no attendees
+        old_result = {
+            "code": "T0AF2",
+            "email": "buyer@example.com",
+            "total": "$99.00",
+            "event_name": "PyTexas 2025",
+            "line_items": ["1x Individual - In Person"],
+        }
+        converter = DataConverter.default.payload_converter
+
+        payloads = converter.to_payloads([old_result])
+        [order] = converter.from_payloads(payloads, [PretixOrder])
+
+        assert order == PretixOrder(
+            code="T0AF2",
+            total="$99.00",
+            event_name="PyTexas 2025",
+            line_items=["1x Individual - In Person"],
+        )
+        assert order.attendees == []
 
 
 class TestFetchPretixOrder:
