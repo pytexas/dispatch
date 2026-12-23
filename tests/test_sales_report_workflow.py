@@ -34,7 +34,6 @@ from sales_report.workflow import WeeklySalesReportWorkflow
 CENTRAL = ZoneInfo("America/Chicago")
 
 FIGURES = SalesFigures(
-    event_name="PyTexas 2027",
     event_date="2027-04-16",
     conference=QuotaCount(sold=12, size=275),
     early_bird_individual=QuotaCount(sold=7, size=50),
@@ -44,7 +43,6 @@ FIGURES = SalesFigures(
     appreciation_event=QuotaCount(sold=4, size=75),
     totals=SalesTotals(
         tickets_sold_in_week=11,
-        comps_in_week=6,
         regular_individual_sold=0,
         regular_corporate_sold=0,
         ticket_revenue_week="405.00",

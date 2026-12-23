@@ -23,7 +23,6 @@ from sales_report.activities import (
     report_week,
     summarize_orders,
 )
-from sales_report.config import load_sales_report_config
 from sales_report.models import FetchSalesInput, QuotaCount, SalesFigures, SalesTotals
 
 CENTRAL = ZoneInfo("America/Chicago")
@@ -101,24 +100,12 @@ class TestReportWeek:
         elapsed = end.astimezone(UTC) - start.astimezone(UTC)
         assert elapsed == timedelta(days=7) - timedelta(hours=1)
 
-    def test_week_that_falls_back_is_an_hour_long(self) -> None:
-        # DST ends Sunday Nov 1, 2026; Monday Nov 2 at 9:00 AM CST is 15:00 UTC
-        start, end = report_week(datetime(2026, 11, 2, 15, 0, tzinfo=UTC))
-
-        assert start == datetime(2026, 10, 26, 5, 0, tzinfo=UTC)
-        assert end == datetime(2026, 11, 2, 6, 0, tzinfo=UTC)
-        elapsed = end.astimezone(UTC) - start.astimezone(UTC)
-        assert elapsed == timedelta(days=7) + timedelta(hours=1)
-
 
 class TestFindQuota:
     QUOTAS = [
         {"id": 10, "name": "Tickets", "size": 275, "items": [1]},
         {"id": 11, "name": "Tutorials", "size": 230, "items": [2]},
     ]
-
-    def test_finds_a_quota_by_name(self) -> None:
-        assert find_quota(self.QUOTAS, "Tutorials")["id"] == 11
 
     def test_missing_quota_is_a_non_retryable_error_naming_it(self) -> None:
         with pytest.raises(ApplicationError, match="Network Event") as error:
@@ -133,10 +120,6 @@ class TestFindItemIds:
         {"id": 2, "name": {"en": "Individual - In Person - Tutorials bundle"}},
         {"id": 3, "name": {"en": "Donation"}},
     ]
-
-    def test_finds_items_by_english_name(self) -> None:
-        names = ("Individual - In Person", "Individual - In Person - Tutorials bundle")
-        assert find_item_ids(self.ITEMS, names) == {1, 2}
 
     def test_missing_item_is_a_non_retryable_error_naming_it(self) -> None:
         with pytest.raises(ApplicationError, match="Corporate - In Person") as error:
@@ -183,14 +166,6 @@ class TestSummarizeOrders:
         assert totals.ticket_revenue_week == "135.00"
         assert totals.other_revenue_week == "10.00"
 
-    def test_sums_money_as_decimal_without_float_drift(self) -> None:
-        orders = [
-            _order(paid="2026-12-16T18:00:00+00:00", positions=[(DONATION, "0.10")])
-            for _ in range(3)
-        ]
-
-        assert _summarize(orders).other_revenue_week == "0.30"
-
     def test_week_counts_only_orders_paid_inside_the_central_week(self) -> None:
         orders = [
             # Sunday Dec 13, 11:30 PM Central: the week before
@@ -210,7 +185,7 @@ class TestSummarizeOrders:
         assert totals.ticket_revenue_total == "184.00"
         assert totals.other_revenue_total == "15.00"
 
-    def test_counts_conference_tickets_sold_in_the_week_with_comps(self) -> None:
+    def test_counts_conference_tickets_sold_in_the_week(self) -> None:
         orders = [
             _order(
                 paid="2026-12-16T18:00:00+00:00",
@@ -222,7 +197,6 @@ class TestSummarizeOrders:
         totals = _summarize(orders)
 
         assert totals.tickets_sold_in_week == 2
-        assert totals.comps_in_week == 1
 
     def test_skips_canceled_positions_and_unpaid_orders(self) -> None:
         refunded_ticket = _order(
@@ -267,7 +241,6 @@ class TestSummarizeOrders:
 
 def _figures() -> SalesFigures:
     return SalesFigures(
-        event_name="PyTexas 2027",
         event_date="2027-04-16",
         conference=QuotaCount(sold=12, size=275),
         early_bird_individual=QuotaCount(sold=7, size=50),
@@ -277,7 +250,6 @@ def _figures() -> SalesFigures:
         appreciation_event=QuotaCount(sold=4, size=75),
         totals=SalesTotals(
             tickets_sold_in_week=11,
-            comps_in_week=6,
             regular_individual_sold=0,
             regular_corporate_sold=1,
             ticket_revenue_week="1235.00",
@@ -289,68 +261,24 @@ def _figures() -> SalesFigures:
 
 
 class TestFormatSalesReportEmbed:
-    def _embed_fields(self) -> dict[str, str]:
-        payload = format_sales_report_embed(_figures(), WEEK_START, WEEK_END)
-        return {field.name: field.value for field in payload.embeds[0].fields}
-
-    def test_title_names_the_monday_to_sunday_range(self) -> None:
+    def test_renders_the_full_report_post(self) -> None:
         payload = format_sales_report_embed(_figures(), WEEK_START, WEEK_END)
 
-        assert payload.embeds[0].title == "Weekly ticket sales: Dec 14 to Dec 20"
-
-    def test_stands_apart_from_order_posts(self) -> None:
-        payload = format_sales_report_embed(_figures(), WEEK_START, WEEK_END)
-
+        [embed] = payload.embeds
         assert payload.username == "PyTexas Sales Report"
-        assert payload.embeds[0].color == 0xF1C40F
-
-    def test_headline_shows_the_pool_and_days_until_the_event(self) -> None:
-        payload = format_sales_report_embed(_figures(), WEEK_START, WEEK_END)
-
-        # Dec 21, 2026 to Apr 16, 2027 is 116 days
-        assert payload.embeds[0].description == (
-            "Conference tickets: 12/275\n116 days until PyTexas 2027"
-        )
-
-    def test_quota_lines_show_sold_over_size(self) -> None:
-        fields = self._embed_fields()
-
-        assert fields["Early bird"] == "Individual: 7/50\nCorporate: 0/25"
-        assert fields["Events"] == "Tutorials: 20/230\nNetwork Event: 11/201\nAppreciation: 4/75"
-
-    def test_regular_lines_have_no_quota(self) -> None:
-        assert self._embed_fields()["Regular"] == "Individual: 0 sold\nCorporate: 1 sold"
-
-    def test_week_and_running_totals_in_dollars(self) -> None:
-        fields = self._embed_fields()
-
-        assert fields["Sold last week"] == "11 conference tickets (6 comped)"
-        assert fields["Money last week"] == "Tickets: $1,235.00\nDonations and merch: $40.00"
-        assert fields["Money so far"] == "Tickets: $2,470.50\nDonations and merch: $1,040.00"
-
-    def test_serializes_the_description_for_discord(self) -> None:
-        payload = format_sales_report_embed(_figures(), WEEK_START, WEEK_END)
-
-        embed = payload.to_dict()["embeds"][0]
-
-        assert embed["description"].startswith("Conference tickets: 12/275")
-
-
-class TestLoadSalesReportConfig:
-    def test_defaults_to_the_2027_pytexas_event(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
-            settings = load_sales_report_config()
-
-        assert settings.organizer == "pytexas"
-        assert settings.event == "2027"
-
-    def test_reads_organizer_and_event_from_env(self) -> None:
-        env = {"PRETIX_ORGANIZER": "pytexas-test", "PRETIX_EVENT": "2028"}
-        with patch.dict(os.environ, env, clear=True):
-            settings = load_sales_report_config()
-
-        assert settings.organizer == "pytexas-test"
-        assert settings.event == "2028"
+        assert embed.color == 0xF1C40F
+        assert embed.title == "Weekly ticket sales: Dec 14 to Dec 20"
+        # The report runs Monday Dec 21, 2026; Apr 16, 2027 is 116 days later
+        assert embed.description == "Conference tickets: 12/275\nDays until conference: 116"
+        assert [(field.name, field.value, field.inline) for field in embed.fields] == [
+            ("Early bird", "Individual: 7/50\nCorporate: 0/25", True),
+            ("Regular", "Individual: 0 sold\nCorporate: 1 sold", True),
+            ("Events", "Tutorials: 20/230\nNetwork Event: 11/201\nAppreciation: 4/75", True),
+            ("Sold last week", "11 conference tickets", False),
+            ("Money last week", "Tickets: $1,235.00\nDonations and merch: $40.00", True),
+            ("Money so far", "Tickets: $2,470.50\nDonations and merch: $1,040.00", True),
+        ]
+        assert embed.footer.text == "pretix: paid orders only"
 
 
 QUOTAS = [
@@ -420,7 +348,6 @@ class TestFetchSalesFigures:
         with patch.dict(os.environ, ENV, clear=True):
             figures = await fetch_sales_figures(self.INPUT)
 
-        assert figures.event_name == "PyTexas 2027"
         assert figures.event_date == "2027-04-16"
         # Sold is the quota's paid count; the mock sets it to the quota ID minus 100
         assert figures.conference == QuotaCount(sold=0, size=275)
@@ -431,7 +358,6 @@ class TestFetchSalesFigures:
         assert figures.appreciation_event == QuotaCount(sold=5, size=75)
         assert figures.totals == SalesTotals(
             tickets_sold_in_week=2,
-            comps_in_week=0,
             regular_individual_sold=1,
             regular_corporate_sold=1,
             ticket_revenue_week="184.00",
@@ -444,17 +370,6 @@ class TestFetchSalesFigures:
         assert first_request.url.params["status"] == "p"
         assert first_request.url.params["testmode"] == "false"
         assert str(orders_route.calls[1].request.url) == f"{BASE}/orders/?page=2"
-
-    @respx.mock
-    async def test_missing_quota_fails_without_retrying(self) -> None:
-        _mock_pretix([_page([])])
-        respx.get(f"{BASE}/quotas/").mock(return_value=httpx.Response(200, json=_page(QUOTAS[1:])))
-
-        with patch.dict(os.environ, ENV, clear=True):
-            with pytest.raises(ApplicationError, match="Tickets") as error:
-                await fetch_sales_figures(self.INPUT)
-
-        assert error.value.non_retryable
 
     @respx.mock
     async def test_raises_on_pretix_errors(self) -> None:

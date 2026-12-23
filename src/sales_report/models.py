@@ -34,10 +34,10 @@ class FetchSalesInput:
 
 @dataclass(frozen=True)
 class QuotaCount:
-    """Paid positions against a pretix quota, comps included.
+    """Paid positions against a pretix quota.
 
     Attributes:
-        sold: Paid positions counted against the quota.
+        sold: Paid positions counted against the quota ($0 tickets included).
         size: The quota's size, or None for an unlimited quota.
     """
 
@@ -59,7 +59,6 @@ class SalesTotals:
 
     Attributes:
         tickets_sold_in_week: Conference tickets (Tickets quota items) paid in the week.
-        comps_in_week: How many of those tickets were free.
         regular_individual_sold: Regular individual tickets paid so far.
         regular_corporate_sold: Regular corporate tickets paid so far.
         ticket_revenue_week: Admission item revenue paid in the week.
@@ -69,7 +68,6 @@ class SalesTotals:
     """
 
     tickets_sold_in_week: int
-    comps_in_week: int
     regular_individual_sold: int
     regular_corporate_sold: int
     ticket_revenue_week: str
@@ -83,7 +81,6 @@ class SalesFigures:
     """Everything the weekly sales report shows, as returned by fetch_sales_figures.
 
     Attributes:
-        event_name: The pretix event's display name.
         event_date: The event's first day in Central time, ISO format.
         conference: The shared Tickets pool.
         early_bird_individual: The individual early bird cap.
@@ -94,7 +91,6 @@ class SalesFigures:
         totals: Counts and money from paid orders.
     """
 
-    event_name: str
     event_date: str
     conference: QuotaCount
     early_bird_individual: QuotaCount

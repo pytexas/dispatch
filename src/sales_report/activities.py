@@ -159,7 +159,7 @@ def summarize_orders(
         Counts and decimal-string money totals for the week and so far.
     """
     ticket_week = other_week = ticket_total = other_total = Decimal("0.00")
-    tickets_sold_in_week = comps_in_week = regular_individual = regular_corporate = 0
+    tickets_sold_in_week = regular_individual = regular_corporate = 0
 
     for order in orders:
         if order["status"] != "p":
@@ -182,11 +182,9 @@ def summarize_orders(
                 if in_week:
                     other_week += price
 
-            # Counts
+            # Counts, $0 tickets included
             if in_week and item_id in conference_item_ids:
                 tickets_sold_in_week += 1
-                if price == 0:
-                    comps_in_week += 1
             if item_id in regular_individual_ids:
                 regular_individual += 1
             if item_id in regular_corporate_ids:
@@ -194,7 +192,6 @@ def summarize_orders(
 
     return SalesTotals(
         tickets_sold_in_week=tickets_sold_in_week,
-        comps_in_week=comps_in_week,
         regular_individual_sold=regular_individual,
         regular_corporate_sold=regular_corporate,
         ticket_revenue_week=str(ticket_week),
@@ -251,9 +248,7 @@ def format_sales_report_embed(
         ),
         DiscordField(
             name="Sold last week",
-            value=(
-                f"{totals.tickets_sold_in_week} conference tickets ({totals.comps_in_week} comped)"
-            ),
+            value=f"{totals.tickets_sold_in_week} conference tickets",
         ),
         DiscordField(
             name="Money last week",
@@ -279,12 +274,11 @@ def format_sales_report_embed(
             f"to {last_day:%b} {last_day.day}"
         ),
         description=(
-            f"Conference tickets: {figures.conference}\n"
-            f"{days_until_event} days until {figures.event_name}"
+            f"Conference tickets: {figures.conference}\nDays until conference: {days_until_event}"
         ),
         color=EMBED_COLOR,
         fields=fields,
-        footer=DiscordFooter(text="pretix: paid orders only, comps count toward quotas"),
+        footer=DiscordFooter(text="pretix: paid orders only"),
     )
     return DiscordPayload(username=REPORT_USERNAME, embeds=[embed])
 
@@ -364,7 +358,7 @@ async def fetch_sales_figures(inp: FetchSalesInput) -> SalesFigures:
         regular_individual_ids = find_item_ids(items, REGULAR_INDIVIDUAL_ITEMS)
         regular_corporate_ids = find_item_ids(items, REGULAR_CORPORATE_ITEMS)
 
-        # Paid counts per quota (comps included), alongside every paid live order
+        # Paid counts per quota ($0 tickets included), alongside every paid live order
         availability_responses, orders = await asyncio.gather(
             asyncio.gather(
                 *(
@@ -395,7 +389,6 @@ async def fetch_sales_figures(inp: FetchSalesInput) -> SalesFigures:
 
     activity.logger.info("Fetched sales figures from %d paid orders", len(orders))
     return SalesFigures(
-        event_name=event["name"]["en"],
         event_date=event_start.date().isoformat(),
         conference=counts[CONFERENCE_QUOTA],
         early_bird_individual=counts[EARLY_BIRD_INDIVIDUAL_QUOTA],

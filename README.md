@@ -97,14 +97,14 @@ The report covers the previous Monday 00:00 through Sunday 23:59:59, Central tim
 
 It shows:
 
-- Conference tickets X/Y (the "Tickets" quota) and days until the event.
+- Conference tickets X/Y (the "Tickets" quota) and days until the conference (from the pretix event's start date, Apr 16 for 2027).
 - Early bird individual and corporate X/Y (the "Individual EB - CAP" and "Corporate EB - CAP" quotas).
 - Regular individual and corporate tickets sold (no quota of their own; they share the Tickets pool).
 - Tutorials, Network Event, and Appreciation X/Y (the "Tutorials", "Network Event", and "Thank You Event Tickets" quotas).
-- Conference tickets sold last week, with how many were comped.
+- Conference tickets sold last week.
 - Money last week and so far, tickets and donations-and-merch as separate figures.
 
-X is paid positions against the quota, comps included; pending orders do not count.
+X is paid positions against the quota, $0 tickets included; pending orders do not count.
 A ticket is any admission item (conference, tutorials, events); donations, pins, patches, and other non-admission items are donations and merch.
 Money is the sum of ticket prices in paid orders, dated by when the payment was confirmed, net of canceled orders and canceled tickets.
 Quota and item names live in `src/sales_report/config.py`; if one is renamed in pretix, the report fails with an error naming it instead of posting wrong numbers.
