@@ -42,6 +42,12 @@ def format_discord_embed(order: PretixOrder) -> DiscordPayload:
         ),
     ]
 
+    # Only orders that redeemed a voucher get the field
+    if order.vouchers:
+        fields.insert(
+            2, DiscordField(name="Voucher", value="\n".join(order.vouchers), inline=True)
+        )
+
     embed = DiscordEmbed(
         title=f"{order.event_name}: A new order has been placed: {order.code}",
         color=EMBED_COLOR,

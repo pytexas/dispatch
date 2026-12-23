@@ -22,6 +22,9 @@ class PretixOrder:
         attendees: Distinct attendee names in order, empty when pretix has
             none. Defaults to empty so results recorded before this field
             existed still decode on replay.
+        vouchers: Distinct voucher codes redeemed on the order's tickets, or
+            ``#<id>`` when a code couldn't be looked up. Empty when no voucher
+            was used, and the default for results recorded before it existed.
     """
 
     code: str
@@ -29,6 +32,7 @@ class PretixOrder:
     event_name: str
     line_items: list[str]
     attendees: list[str] = field(default_factory=list)
+    vouchers: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

@@ -14,6 +14,7 @@ def _make_order(
     event_name: str = "PyTexas 2025",
     line_items: list[str] | None = None,
     attendees: list[str] | None = None,
+    vouchers: list[str] | None = None,
 ) -> PretixOrder:
     return PretixOrder(
         code=code,
@@ -21,6 +22,7 @@ def _make_order(
         event_name=event_name,
         line_items=line_items or ["1x Individual - In Person"],
         attendees=["Test User"] if attendees is None else attendees,
+        vouchers=vouchers or [],
     )
 
 
@@ -76,6 +78,22 @@ class TestFormatDiscordEmbed:
         field_names = [field["name"] for field in payload_dict["embeds"][0]["fields"]]
         assert "Email" not in field_names
         assert "@" not in repr(payload_dict)
+
+    def test_voucher_field_lists_codes(self) -> None:
+        order = _make_order(vouchers=["SPEAKER2027", "SPONSOR2027"])
+        payload = format_discord_embed(order)
+
+        embed = payload.embeds[0]
+        voucher_fields = [f for f in embed.fields if f.name == "Voucher"]
+        assert len(voucher_fields) == 1
+        assert voucher_fields[0].value == "SPEAKER2027\nSPONSOR2027"
+        assert voucher_fields[0].inline is True
+
+    def test_no_voucher_field_without_vouchers(self) -> None:
+        payload = format_discord_embed(_make_order(vouchers=[]))
+
+        embed = payload.embeds[0]
+        assert [f for f in embed.fields if f.name == "Voucher"] == []
 
     def test_purchased_products_field(self) -> None:
         order = _make_order(line_items=["2x Individual - In Person", "1x T-Shirt - Large"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from collections.abc import Mapping, Sequence
 from unittest.mock import patch
 
 import httpx
@@ -25,7 +26,7 @@ def _make_order_response(
     code: str = "T0AF2",
     total: str = "99.00",
     event: str = "pytexas-2025",
-    positions: list[dict[str, object]] | None = None,
+    positions: Sequence[Mapping[str, object]] | None = None,
     invoice_address: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Build a realistic pretix order API response dict.
@@ -158,6 +159,34 @@ class TestParsePretixOrder:
         assert parse_pretix_order(without_invoice, {}, {}).attendees == []
         assert parse_pretix_order(blank_invoice, {}, {}).attendees == []
 
+    def test_lists_voucher_codes_used_on_positions(self) -> None:
+        positions = [
+            {"id": 1, "item": 100, "variation": None, "price": "0.00", "voucher": 7},
+            {"id": 2, "item": 100, "variation": None, "price": "0.00", "voucher": 7},
+            {"id": 3, "item": 100, "variation": None, "price": "99.00", "voucher": None},
+            {"id": 4, "item": 100, "variation": None, "price": "0.00", "voucher": 9},
+        ]
+        data = _make_order_response(positions=positions)
+
+        order = parse_pretix_order(
+            data, {100: "Individual"}, {}, voucher_codes={7: "SPEAKER2027", 9: "SPONSOR2027"}
+        )
+
+        assert order.vouchers == ["SPEAKER2027", "SPONSOR2027"]
+
+    def test_no_vouchers_gives_empty_list(self) -> None:
+        order = parse_pretix_order(_make_order_response(), {100: "Individual"}, {})
+
+        assert order.vouchers == []
+
+    def test_unresolved_voucher_shows_its_id(self) -> None:
+        positions = [{"id": 1, "item": 100, "variation": None, "price": "0.00", "voucher": 7}]
+        data = _make_order_response(positions=positions)
+
+        order = parse_pretix_order(data, {100: "Individual"}, {}, voucher_codes={})
+
+        assert order.vouchers == ["#7"]
+
     def test_handles_multiple_line_items(self) -> None:
         positions: list[dict[str, object]] = [
             {"id": 1, "item": 100, "variation": None, "price": "99.00"},
@@ -216,6 +245,7 @@ class TestPretixOrderHistoryCompatibility:
             line_items=["1x Individual - In Person"],
         )
         assert order.attendees == []
+        assert order.vouchers == []
 
 
 class TestFetchPretixOrder:
@@ -300,3 +330,76 @@ class TestFetchPretixOrder:
             order = await fetch_pretix_order(inp)
 
         assert order.line_items == ["1x Individual - In Person"]
+
+    @respx.mock
+    async def test_resolves_voucher_codes_from_vouchers_endpoint(self) -> None:
+        env = {
+            "PRETIX_API_TOKEN": "token-abc",
+            "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/x",
+            "PRETIX_BASE_URL": "https://pretix.eu/api/v1",
+        }
+        positions = [{"id": 1, "item": 100, "variation": None, "price": "0.00", "voucher": 7}]
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/orders/T0AF2/"
+        ).mock(return_value=httpx.Response(200, json=_make_order_response(positions=positions)))
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/items/"
+        ).mock(return_value=httpx.Response(200, json=_make_items_response()))
+        voucher_route = respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/vouchers/7/"
+        ).mock(return_value=httpx.Response(200, json={"id": 7, "code": "SPEAKER2027"}))
+
+        with patch.dict(os.environ, env, clear=True):
+            inp = FetchOrderInput(organizer="pytexas", event="2025", code="T0AF2")
+            order = await fetch_pretix_order(inp)
+
+        assert voucher_route.called
+        assert voucher_route.calls[0].request.headers["Authorization"] == "Token token-abc"
+        assert order.vouchers == ["SPEAKER2027"]
+
+    @respx.mock
+    async def test_shows_voucher_id_when_lookup_is_forbidden(self) -> None:
+        env = {
+            "PRETIX_API_TOKEN": "token-abc",
+            "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/x",
+            "PRETIX_BASE_URL": "https://pretix.eu/api/v1",
+        }
+        positions = [{"id": 1, "item": 100, "variation": None, "price": "0.00", "voucher": 7}]
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/orders/T0AF2/"
+        ).mock(return_value=httpx.Response(200, json=_make_order_response(positions=positions)))
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/items/"
+        ).mock(return_value=httpx.Response(200, json=_make_items_response()))
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/vouchers/7/"
+        ).mock(return_value=httpx.Response(403, json={"detail": "You do not have permission."}))
+
+        with patch.dict(os.environ, env, clear=True):
+            inp = FetchOrderInput(organizer="pytexas", event="2025", code="T0AF2")
+            order = await fetch_pretix_order(inp)
+
+        assert order.vouchers == ["#7"]
+
+    @respx.mock
+    async def test_raises_when_voucher_lookup_fails_on_the_server(self) -> None:
+        env = {
+            "PRETIX_API_TOKEN": "token-abc",
+            "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1/x",
+            "PRETIX_BASE_URL": "https://pretix.eu/api/v1",
+        }
+        positions = [{"id": 1, "item": 100, "variation": None, "price": "0.00", "voucher": 7}]
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/orders/T0AF2/"
+        ).mock(return_value=httpx.Response(200, json=_make_order_response(positions=positions)))
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/items/"
+        ).mock(return_value=httpx.Response(200, json=_make_items_response()))
+        respx.get(
+            "https://pretix.eu/api/v1/organizers/pytexas/events/2025/vouchers/7/"
+        ).mock(return_value=httpx.Response(503))
+
+        with patch.dict(os.environ, env, clear=True):
+            inp = FetchOrderInput(organizer="pytexas", event="2025", code="T0AF2")
+            with pytest.raises(httpx.HTTPStatusError):
+                await fetch_pretix_order(inp)
