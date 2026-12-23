@@ -1,11 +1,12 @@
 # dispatch
 
 PyTexas's communications dispatch service, powered by [Temporal](https://temporal.io).
-It currently runs two workflows:
+It currently runs three workflows:
 
 1. **Pretix orders**: listens for [pretix](https://pretix.eu) webhook notifications and posts formatted order summaries to a Discord channel.
 2. **Monthly meetup dispatch**: announces a booked meetup across channels; creates the Discord scheduled event and posts the asset handoff to the marketing channel and a setup summary to the organizers channel.
    Started from the CLI by the meetup repo's `/meetup-update` automation.
+3. **Weekly sales report**: every Monday at 9:00 AM Central, posts last week's pretix ticket sales to the order channel.
 
 ## Pretix Orders
 
@@ -56,6 +57,13 @@ src/meetup_dispatch/
 ├── config.py              # Meetup settings loaded from environment variables
 ├── models.py              # Dispatch input, activity inputs, result
 └── workflow.py            # Workflow: create event -> post marketing -> post organizers
+
+src/sales_report/
+├── activities.py          # Fetch pretix figures, week window, embed formatting
+├── config.py              # Organizer/event settings, schedule, quota and item names
+├── models.py              # Report inputs, quota counts, money totals
+├── schedule.py            # Create or update the weekly Temporal schedule
+└── workflow.py            # Workflow: fetch figures -> format -> send
 ```
 
 ## Monthly Meetup Dispatch
@@ -80,6 +88,37 @@ temporal workflow start \
 Inputs are links and strings only, never file bytes: Temporal caps a payload at 2MB, so the card image is passed as a Drive link.
 The Discord event is created as an external event with the location text "PyTexas Stage" (stage-linked events have an audio quality bug).
 If `PYTEXAS_DISCORD_BOT_TOKEN` is not configured, the event is skipped with a note and both webhook posts still go out with a TBD event link.
+
+## Weekly Sales Report
+
+Every Monday at 9:00 AM Central, a Temporal schedule starts `WeeklySalesReportWorkflow`.
+It reads pretix (read-only) and posts one embed to the order channel (`DISCORD_WEBHOOK_URL`) as "PyTexas Sales Report", in gold so it stands apart from the green order posts.
+The report covers the previous Monday 00:00 through Sunday 23:59:59, Central time.
+
+It shows:
+
+- Conference tickets X/Y (the "Tickets" quota) and days until the conference (from the pretix event's start date, Apr 16 for 2027).
+- Early bird individual and corporate X/Y (the "Individual EB - CAP" and "Corporate EB - CAP" quotas).
+- Regular individual and corporate tickets sold (no quota of their own; they share the Tickets pool).
+- Tutorials, Network Event, and Appreciation X/Y (the "Tutorials", "Network Event", and "Thank You Event Tickets" quotas).
+- Conference tickets sold last week.
+- Money last week and so far: gross revenue first, then tickets, donations and merch, and fees (when there are any) in parentheses.
+
+X is paid positions against the quota, $0 tickets included; pending orders do not count.
+A ticket is any admission item (conference, tutorials, events); donations, pins, patches, and other non-admission items are donations and merch.
+Money is gross revenue: everything in paid orders (every ticket, donation, and merch item plus order fees), with nothing taken out for refunds or payment processing, dated by when the payment was confirmed.
+Canceled orders, tickets, and fees are not counted, which matches pretix's own revenue figure.
+Quota and item names live in `src/sales_report/config.py`; if one is renamed in pretix, the report fails with an error naming it instead of posting wrong numbers.
+
+The worker creates the schedule (ID `weekly-sales-report`) when it starts, or updates it if it already exists, so every deploy brings the schedule in line with the code and config.
+An update keeps the schedule's paused state, so pausing it in the Temporal UI or CLI survives restarts:
+
+```bash
+temporal schedule toggle --schedule-id weekly-sales-report --pause --reason "event is over"
+temporal schedule trigger --schedule-id weekly-sales-report   # post a report now
+```
+
+Next year's report is a config change: set `PRETIX_EVENT` and restart the worker.
 
 ## Prerequisites
 
@@ -112,6 +151,15 @@ cp .env.example .env
 |------------------------------|-----------------------|--------------------------------------|
 | `PYTEXAS_DISCORD_BOT_TOKEN`  | unset                 | Bot token with Manage Events; event creation is skipped without it |
 | `PYTEXAS_GUILD_ID`           | `1012382914035597372` | PyTexas Discord guild ID             |
+
+### Optional sales report variables
+
+| Variable           | Default   | Description                               |
+|--------------------|-----------|-------------------------------------------|
+| `PRETIX_ORGANIZER` | `pytexas` | pretix organizer slug the report covers   |
+| `PRETIX_EVENT`     | `2027`    | pretix event slug the report covers       |
+
+The API token needs read access to orders, items, quotas, and the event.
 
 ### Optional variables
 

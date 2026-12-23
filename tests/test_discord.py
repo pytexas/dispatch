@@ -4,7 +4,12 @@
 from __future__ import annotations
 
 from pretix_discord.discord_activities import format_discord_embed
-from pretix_discord.models import DiscordPayload, PretixOrder
+from pretix_discord.models import (
+    DiscordEmbed,
+    DiscordFooter,
+    DiscordPayload,
+    PretixOrder,
+)
 
 
 def _make_order(
@@ -118,3 +123,20 @@ class TestFormatDiscordEmbed:
         payload = format_discord_embed(order)
 
         assert payload.embeds[0].color == 3066993
+
+
+class TestDiscordPayloadToDict:
+    def test_sends_a_description_only_when_one_is_set(self) -> None:
+        footer = DiscordFooter(text="pretix")
+        payload = DiscordPayload(
+            username="pretix",
+            embeds=[
+                DiscordEmbed(title="With", color=1, fields=[], footer=footer, description="Hi"),
+                DiscordEmbed(title="Without", color=1, fields=[], footer=footer),
+            ],
+        )
+
+        with_description, without_description = payload.to_dict()["embeds"]
+
+        assert with_description["description"] == "Hi"
+        assert "description" not in without_description
