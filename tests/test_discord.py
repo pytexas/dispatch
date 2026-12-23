@@ -118,3 +118,8 @@ class TestFormatDiscordEmbed:
         payload = format_discord_embed(order)
 
         assert payload.embeds[0].color == 3066993
+
+    def test_order_post_sends_no_description(self) -> None:
+        payload_dict = format_discord_embed(_make_order()).to_dict()
+
+        assert "description" not in payload_dict["embeds"][0]

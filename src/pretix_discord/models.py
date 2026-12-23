@@ -62,12 +62,22 @@ class DiscordFooter:
 
 @dataclass(frozen=True)
 class DiscordEmbed:
-    """A Discord embed object."""
+    """A Discord embed object.
+
+    Attributes:
+        title: Embed title.
+        color: Embed sidebar color as an integer RGB value.
+        fields: Embed fields in display order.
+        footer: Embed footer.
+        description: Text under the title. Empty sends none, and is the default for
+            payloads recorded before it existed.
+    """
 
     title: str
     color: int
     fields: list[DiscordField]
     footer: DiscordFooter
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,6 +98,8 @@ class DiscordPayload:
             "embeds": [
                 {
                     "title": embed.title,
+                    # Only embeds with a description send the key
+                    **({"description": embed.description} if embed.description else {}),
                     "color": embed.color,
                     "fields": [
                         {"name": f.name, "value": f.value, "inline": f.inline}
