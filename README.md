@@ -102,11 +102,12 @@ It shows:
 - Regular individual and corporate tickets sold (no quota of their own; they share the Tickets pool).
 - Tutorials, Network Event, and Appreciation X/Y (the "Tutorials", "Network Event", and "Thank You Event Tickets" quotas).
 - Conference tickets sold last week.
-- Money last week and so far, tickets and donations-and-merch as separate figures.
+- Money last week and so far: gross revenue first, then tickets, donations and merch, and fees (when there are any) in parentheses.
 
 X is paid positions against the quota, $0 tickets included; pending orders do not count.
 A ticket is any admission item (conference, tutorials, events); donations, pins, patches, and other non-admission items are donations and merch.
-Money is the sum of ticket prices in paid orders, dated by when the payment was confirmed, net of canceled orders and canceled tickets.
+Money is gross revenue: everything in paid orders (every ticket, donation, and merch item plus order fees), with nothing taken out for refunds or payment processing, dated by when the payment was confirmed.
+Canceled orders, tickets, and fees are not counted, which matches pretix's own revenue figure.
 Quota and item names live in `src/sales_report/config.py`; if one is renamed in pretix, the report fails with an error naming it instead of posting wrong numbers.
 
 The worker creates the schedule (ID `weekly-sales-report`) when it starts, or updates it if it already exists, so every deploy brings the schedule in line with the code and config.

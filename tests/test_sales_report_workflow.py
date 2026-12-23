@@ -49,6 +49,8 @@ FIGURES = SalesFigures(
         other_revenue_week="40.00",
         ticket_revenue_total="405.00",
         other_revenue_total="40.00",
+        fee_revenue_week="0.00",
+        fee_revenue_total="0.00",
     ),
 )
 

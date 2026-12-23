@@ -49,6 +49,7 @@ def _order(
     positions: Sequence[tuple[int, str]],
     created: str = "2026-12-01T12:00:00+00:00",
     status: str = "p",
+    fees: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, object]:
     """Build a pretix order with (item ID, price) positions and one confirmed payment."""
     payments = [] if paid is None else [{"state": "confirmed", "payment_date": paid}]
@@ -61,6 +62,7 @@ def _order(
             {"id": index, "item": item_id, "price": price, "canceled": False}
             for index, (item_id, price) in enumerate(positions)
         ],
+        "fees": list(fees),
     }
 
 
@@ -238,6 +240,22 @@ class TestSummarizeOrders:
         assert totals.regular_individual_sold == 2
         assert totals.regular_corporate_sold == 2
 
+    def test_counts_order_fees_but_not_canceled_ones(self) -> None:
+        fees = [
+            {"fee_type": "service", "value": "2.50", "canceled": False},
+            {"fee_type": "payment", "value": "1.00", "canceled": True},
+        ]
+        orders = [
+            _order(paid="2026-12-16T18:00:00+00:00", positions=[(CONFERENCE, "85.00")], fees=fees),
+            _order(paid="2026-12-01T18:00:00+00:00", positions=[], fees=fees[:1]),
+        ]
+
+        totals = _summarize(orders)
+
+        assert totals.fee_revenue_week == "2.50"
+        assert totals.fee_revenue_total == "5.00"
+        assert totals.ticket_revenue_total == "85.00"
+
 
 def _figures() -> SalesFigures:
     return SalesFigures(
@@ -256,6 +274,8 @@ def _figures() -> SalesFigures:
             other_revenue_week="40.00",
             ticket_revenue_total="2470.50",
             other_revenue_total="1040.00",
+            fee_revenue_week="0.00",
+            fee_revenue_total="12.50",
         ),
     )
 
@@ -275,8 +295,16 @@ class TestFormatSalesReportEmbed:
             ("Regular", "Individual: 0 sold\nCorporate: 1 sold", True),
             ("Events", "Tutorials: 20/230\nNetwork Event: 11/201\nAppreciation: 4/75", True),
             ("Sold last week", "11 conference tickets", False),
-            ("Money last week", "Tickets: $1,235.00\nDonations and merch: $40.00", True),
-            ("Money so far", "Tickets: $2,470.50\nDonations and merch: $1,040.00", True),
+            (
+                "Money last week",
+                "$1,275.00 (Tickets $1,235.00 | Donations and merch $40.00)",
+                True,
+            ),
+            (
+                "Money so far",
+                "$3,523.00 (Tickets $2,470.50 | Donations and merch $1,040.00 | Fees $12.50)",
+                True,
+            ),
         ]
         assert embed.footer.text == "pretix: paid orders only"
 
@@ -364,6 +392,8 @@ class TestFetchSalesFigures:
             other_revenue_week="10.00",
             ticket_revenue_total="583.00",
             other_revenue_total="10.00",
+            fee_revenue_week="0.00",
+            fee_revenue_total="0.00",
         )
         # Only paid, live orders are read, and the second page is followed
         first_request = orders_route.calls[0].request

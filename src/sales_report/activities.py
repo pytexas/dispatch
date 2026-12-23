@@ -142,9 +142,10 @@ def summarize_orders(
 ) -> SalesTotals:
     """Sum ticket counts and revenue from pretix orders.
 
-    Only paid orders count, and canceled positions are skipped, so cancellations
-    come off the totals. A position is a ticket when its item is an admission
-    item (conference, tutorials, events); anything else is donations and merch.
+    Gross revenue: every paid order's positions and order fees, with nothing
+    subtracted for refunds or payment processing. Canceled orders, positions, and
+    fees are skipped. A position is a ticket when its item is an admission item
+    (conference, tutorials, events); anything else is donations and merch.
 
     Args:
         orders: Order dicts from the pretix orders API endpoint.
@@ -159,6 +160,7 @@ def summarize_orders(
         Counts and decimal-string money totals for the week and so far.
     """
     ticket_week = other_week = ticket_total = other_total = Decimal("0.00")
+    fee_week = fee_total = Decimal("0.00")
     tickets_sold_in_week = regular_individual = regular_corporate = 0
 
     for order in orders:
@@ -190,6 +192,13 @@ def summarize_orders(
             if item_id in regular_corporate_ids:
                 regular_corporate += 1
 
+        for fee in order.get("fees", []):
+            if fee.get("canceled"):
+                continue
+            fee_total += Decimal(fee["value"])
+            if in_week:
+                fee_week += Decimal(fee["value"])
+
     return SalesTotals(
         tickets_sold_in_week=tickets_sold_in_week,
         regular_individual_sold=regular_individual,
@@ -198,7 +207,30 @@ def summarize_orders(
         other_revenue_week=str(other_week),
         ticket_revenue_total=str(ticket_total),
         other_revenue_total=str(other_total),
+        fee_revenue_week=str(fee_week),
+        fee_revenue_total=str(fee_total),
     )
+
+
+def _money_line(tickets: str, other: str, fees: str) -> str:
+    """Format gross revenue followed by the parts that add up to it.
+
+    The total leads because it is what pretix shows as revenue. Fees are listed
+    only when there are any, so the parts shown always sum to the total.
+
+    Args:
+        tickets: Ticket revenue as a decimal string.
+        other: Donations and merch revenue as a decimal string.
+        fees: Order fee revenue as a decimal string.
+
+    Returns:
+        A line such as ``$525.00 (Tickets $485.00 | Donations and merch $40.00)``.
+    """
+    ticket_amount, other_amount, fee_amount = Decimal(tickets), Decimal(other), Decimal(fees)
+    parts = [f"Tickets ${ticket_amount:,.2f}", f"Donations and merch ${other_amount:,.2f}"]
+    if fee_amount:
+        parts.append(f"Fees ${fee_amount:,.2f}")
+    return f"${ticket_amount + other_amount + fee_amount:,.2f} ({' | '.join(parts)})"
 
 
 def format_sales_report_embed(
@@ -252,17 +284,15 @@ def format_sales_report_embed(
         ),
         DiscordField(
             name="Money last week",
-            value=(
-                f"Tickets: ${Decimal(totals.ticket_revenue_week):,.2f}\n"
-                f"Donations and merch: ${Decimal(totals.other_revenue_week):,.2f}"
+            value=_money_line(
+                totals.ticket_revenue_week, totals.other_revenue_week, totals.fee_revenue_week
             ),
             inline=True,
         ),
         DiscordField(
             name="Money so far",
-            value=(
-                f"Tickets: ${Decimal(totals.ticket_revenue_total):,.2f}\n"
-                f"Donations and merch: ${Decimal(totals.other_revenue_total):,.2f}"
+            value=_money_line(
+                totals.ticket_revenue_total, totals.other_revenue_total, totals.fee_revenue_total
             ),
             inline=True,
         ),

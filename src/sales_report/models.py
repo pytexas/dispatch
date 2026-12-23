@@ -65,6 +65,8 @@ class SalesTotals:
         other_revenue_week: Donation and merch revenue paid in the week.
         ticket_revenue_total: Admission item revenue paid so far.
         other_revenue_total: Donation and merch revenue paid so far.
+        fee_revenue_week: Order fees (service, payment, shipping) paid in the week.
+        fee_revenue_total: Order fees paid so far.
     """
 
     tickets_sold_in_week: int
@@ -74,6 +76,8 @@ class SalesTotals:
     other_revenue_week: str
     ticket_revenue_total: str
     other_revenue_total: str
+    fee_revenue_week: str
+    fee_revenue_total: str
 
 
 @dataclass(frozen=True)
