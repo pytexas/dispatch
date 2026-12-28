@@ -43,8 +43,10 @@ FIGURES = SalesFigures(
     appreciation_event=QuotaCount(sold=4, size=75),
     totals=SalesTotals(
         tickets_sold_in_week=11,
-        regular_individual_sold=0,
-        regular_corporate_sold=0,
+        individual_sold=12,
+        corporate_sold=0,
+        student_sold=0,
+        under_18_sold=0,
         ticket_revenue_week="405.00",
         other_revenue_week="40.00",
         ticket_revenue_total="405.00",
