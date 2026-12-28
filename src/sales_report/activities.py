@@ -32,10 +32,7 @@ from sales_report.models import FetchSalesInput, QuotaCount, SalesFigures, Sales
 
 EMBED_COLOR = 0xF1C40F  # gold, so the report stands out from the green order posts
 REPORT_USERNAME = "PyTexas Sales Report"
-FOOTER_TEXT = (
-    "Individual includes Friends of PyTexas, Speakers, Sponsors, and Organizer tickets\n"
-    "pretix: paid orders only"
-)
+FOOTER_TEXT = "Individual includes Friends of PyTexas, Speakers, Sponsors, and Organizer tickets"
 
 
 def report_week(now: datetime) -> tuple[datetime, datetime]:
