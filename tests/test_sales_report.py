@@ -321,8 +321,7 @@ class TestFormatSalesReportEmbed:
             ),
         ]
         assert embed.footer.text == (
-            "Individual includes Friends of PyTexas, Speakers, Sponsors, and Organizer tickets\n"
-            "pretix: paid orders only"
+            "Individual includes Friends of PyTexas, Speakers, Sponsors, and Organizer tickets"
         )
 
     def test_one_ticket_sold_last_week_is_singular(self) -> None:
