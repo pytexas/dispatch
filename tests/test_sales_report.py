@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -73,6 +74,7 @@ def _summarize(orders: Sequence[Mapping[str, object]]) -> SalesTotals:
         conference_item_ids={CONFERENCE},
         regular_individual_ids=set(),
         regular_corporate_ids=set(),
+        other_ticket_names={},
         week_start=WEEK_START,
         week_end=WEEK_END,
     )
@@ -233,6 +235,7 @@ class TestSummarizeOrders:
             conference_item_ids={5, 6, 7},
             regular_individual_ids={5},
             regular_corporate_ids={6, 7},
+            other_ticket_names={},
             week_start=WEEK_START,
             week_end=WEEK_END,
         )
@@ -276,6 +279,7 @@ def _figures() -> SalesFigures:
             other_revenue_total="1040.00",
             fee_revenue_week="0.00",
             fee_revenue_total="12.50",
+            other_tickets_sold={"Student": 1, "Organizer": 3, "Sponsor": 0},
         ),
     )
 
@@ -293,6 +297,7 @@ class TestFormatSalesReportEmbed:
         assert [(field.name, field.value, field.inline) for field in embed.fields] == [
             ("Early bird", "Individual: 7/50\nCorporate: 0/25", True),
             ("Regular", "Individual: 0 sold\nCorporate: 1 sold", True),
+            ("Other tickets", "Student: 1 sold\nOrganizer: 3 sold\nSponsor: 0 sold", True),
             ("Events", "Tutorials: 20/230\nNetwork Event: 11/201\nAppreciation: 4/75", True),
             ("Sold last week", "11 conference tickets", False),
             (
@@ -308,9 +313,18 @@ class TestFormatSalesReportEmbed:
         ]
         assert embed.footer.text == "pretix: paid orders only"
 
+    def test_one_ticket_sold_last_week_is_singular(self) -> None:
+        figures = _figures()
+        one_sold = replace(figures, totals=replace(figures.totals, tickets_sold_in_week=1))
+
+        [embed] = format_sales_report_embed(one_sold, WEEK_START, WEEK_END).embeds
+
+        [sold] = [field.value for field in embed.fields if field.name == "Sold last week"]
+        assert sold == "1 conference ticket"
+
 
 QUOTAS = [
-    {"id": 100, "name": "Tickets", "size": 275, "items": [CONFERENCE, 20, 21, 30, 31]},
+    {"id": 100, "name": "Tickets", "size": 275, "items": [CONFERENCE, 20, 21, 30, 31, 40, 41, 42]},
     {"id": 101, "name": "Individual EB - CAP", "size": 50, "items": [CONFERENCE]},
     {"id": 102, "name": "Corporate EB - CAP", "size": 25, "items": []},
     {"id": 103, "name": "Tutorials", "size": 230, "items": [TUTORIAL]},
@@ -327,6 +341,9 @@ ITEMS = [
     {"id": 21, "name": {"en": "Individual - In Person - Tutorials bundle"}, "admission": True},
     {"id": 30, "name": {"en": "Corporate - In Person"}, "admission": True},
     {"id": 31, "name": {"en": "Corporate - In Person - Tutorials bundle"}, "admission": True},
+    {"id": 40, "name": {"en": "Student"}, "admission": True},
+    {"id": 41, "name": {"en": "Student - Tutorials bundle"}, "admission": True},
+    {"id": 42, "name": {"en": "Sponsor Tickets"}, "admission": True},
 ]
 
 
@@ -368,7 +385,10 @@ class TestFetchSalesFigures:
             paid="2026-12-16T18:00:00+00:00",
             positions=[(CONFERENCE, "85.00"), (DONATION, "10.00"), (20, "99.00")],
         )
-        old_order = _order(paid="2026-11-16T18:00:00+00:00", positions=[(30, "399.00")])
+        old_order = _order(
+            paid="2026-11-16T18:00:00+00:00",
+            positions=[(30, "399.00"), (40, "30.00"), (41, "55.00"), (TUTORIAL, "0.00")],
+        )
         orders_route = _mock_pretix(
             [_page([week_order], next_url=f"{BASE}/orders/?page=2"), _page([old_order])]
         )
@@ -390,10 +410,13 @@ class TestFetchSalesFigures:
             regular_corporate_sold=1,
             ticket_revenue_week="184.00",
             other_revenue_week="10.00",
-            ticket_revenue_total="583.00",
+            ticket_revenue_total="668.00",
             other_revenue_total="10.00",
             fee_revenue_week="0.00",
             fee_revenue_total="0.00",
+            # Every other Tickets quota item, bundles counted with their base ticket;
+            # unsold types show as 0, and tutorials are not conference tickets
+            other_tickets_sold={"Student": 2, "Sponsor": 0},
         )
         # Only paid, live orders are read, and the second page is followed
         first_request = orders_route.calls[0].request

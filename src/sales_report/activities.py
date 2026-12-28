@@ -109,6 +109,22 @@ def find_item_ids(
     return {ids_by_name[name] for name in names}
 
 
+def ticket_type(item_name: str) -> str:
+    """Shorten a pretix ticket name to its type, so a bundle counts with its base ticket.
+
+    Args:
+        item_name: The item's English name, such as ``Student - Tutorials bundle``.
+
+    Returns:
+        The ticket type, such as ``Student``; ``Sponsor Tickets`` becomes ``Sponsor``.
+    """
+    return (
+        item_name.removesuffix(" - Tutorials bundle")
+        .removesuffix(" - In Person")
+        .removesuffix(" Tickets")
+    )
+
+
 def paid_at(order: Mapping[str, Any]) -> datetime:  # Any: raw JSON input
     """Return when a paid order's money arrived.
 
@@ -137,6 +153,7 @@ def summarize_orders(
     conference_item_ids: Collection[int],
     regular_individual_ids: Collection[int],
     regular_corporate_ids: Collection[int],
+    other_ticket_names: Mapping[int, str],
     week_start: datetime,
     week_end: datetime,
 ) -> SalesTotals:
@@ -153,6 +170,8 @@ def summarize_orders(
         conference_item_ids: IDs of the items in the Tickets quota.
         regular_individual_ids: IDs of the regular individual ticket items.
         regular_corporate_ids: IDs of the regular corporate ticket items.
+        other_ticket_names: English names of the remaining conference ticket items,
+            by ID. Each type is reported even when none have sold.
         week_start: Start of the reported week, inclusive.
         week_end: End of the reported week, exclusive.
 
@@ -162,6 +181,7 @@ def summarize_orders(
     ticket_week = other_week = ticket_total = other_total = Decimal("0.00")
     fee_week = fee_total = Decimal("0.00")
     tickets_sold_in_week = regular_individual = regular_corporate = 0
+    other_tickets = {ticket_type(name): 0 for name in other_ticket_names.values()}
 
     for order in orders:
         if order["status"] != "p":
@@ -191,6 +211,8 @@ def summarize_orders(
                 regular_individual += 1
             if item_id in regular_corporate_ids:
                 regular_corporate += 1
+            if item_id in other_ticket_names:
+                other_tickets[ticket_type(other_ticket_names[item_id])] += 1
 
         for fee in order.get("fees", []):
             if fee.get("canceled"):
@@ -209,6 +231,7 @@ def summarize_orders(
         other_revenue_total=str(other_total),
         fee_revenue_week=str(fee_week),
         fee_revenue_total=str(fee_total),
+        other_tickets_sold=other_tickets,
     )
 
 
@@ -251,6 +274,15 @@ def format_sales_report_embed(
     last_day = week_end - timedelta(days=1)
     days_until_event = (date.fromisoformat(figures.event_date) - week_end.date()).days
     totals = figures.totals
+    ticket_word = "ticket" if totals.tickets_sold_in_week == 1 else "tickets"
+
+    # Discord rejects an empty field value, so leave the field out when there are no other types
+    other_lines = [f"{name}: {sold} sold" for name, sold in totals.other_tickets_sold.items()]
+    other_ticket_fields = (
+        [DiscordField(name="Other tickets", value="\n".join(other_lines), inline=True)]
+        if other_lines
+        else []
+    )
 
     fields = [
         DiscordField(
@@ -269,6 +301,7 @@ def format_sales_report_embed(
             ),
             inline=True,
         ),
+        *other_ticket_fields,
         DiscordField(
             name="Events",
             value=(
@@ -280,7 +313,7 @@ def format_sales_report_embed(
         ),
         DiscordField(
             name="Sold last week",
-            value=f"{totals.tickets_sold_in_week} conference tickets",
+            value=f"{totals.tickets_sold_in_week} conference {ticket_word}",
         ),
         DiscordField(
             name="Money last week",
@@ -406,12 +439,27 @@ async def fetch_sales_figures(inp: FetchSalesInput) -> SalesFigures:
         response.raise_for_status()
         counts[name] = QuotaCount(sold=response.json()["paid_orders"], size=quota["size"])
 
+    # Whatever is left in the Tickets pool, so the types shown always add up to it
+    conference_item_ids = set(named_quotas[CONFERENCE_QUOTA]["items"])
+    listed_item_ids = {
+        *named_quotas[EARLY_BIRD_INDIVIDUAL_QUOTA]["items"],
+        *named_quotas[EARLY_BIRD_CORPORATE_QUOTA]["items"],
+        *regular_individual_ids,
+        *regular_corporate_ids,
+    }
+    other_ticket_names = {
+        item["id"]: item["name"]["en"]
+        for item in items
+        if item["id"] in conference_item_ids - listed_item_ids
+    }
+
     totals = summarize_orders(
         orders,
         admission_item_ids={item["id"] for item in items if item["admission"]},
-        conference_item_ids=set(named_quotas[CONFERENCE_QUOTA]["items"]),
+        conference_item_ids=conference_item_ids,
         regular_individual_ids=regular_individual_ids,
         regular_corporate_ids=regular_corporate_ids,
+        other_ticket_names=other_ticket_names,
         week_start=inp.week_start,
         week_end=inp.week_end,
     )

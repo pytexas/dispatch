@@ -62,6 +62,7 @@ The pretix order response does **not** include item names on positions — `item
 ### Sales report definitions
 
 - Quotas are looked up by name (`sales_report/config.py`), never by ID. X in X/Y is the quota availability endpoint's `paid_orders`, which counts paid positions, $0 tickets included; pending orders do not count. The `with_availability` flag on the quota list returns no `paid_orders`, so the activity calls `/quotas/{id}/availability/` per quota.
+- "Other tickets" is every item in the Tickets quota that is not in an early bird quota or a regular item list, grouped by `ticket_type()` so a Tutorials bundle counts with its base ticket. It is derived from pretix, not a list in config.
 - Tickets vs donations and merch is the item's `admission` flag.
 - Revenue is gross: the sum of non-canceled position prices plus non-canceled order `fees[]` in paid (`status=p`, non-testmode) orders, with nothing subtracted for refunds or payment processing. This matches pretix's own revenue figure. Each order is dated by the latest confirmed payment's `payment_date` timestamp; the order-level `payment_date` is a bare UTC date and lands on the wrong Central day for evening orders, so it is not used. The money lines lead with the total and list Tickets, Donations and merch, and Fees (only when nonzero), so the parts always sum to the total.
 - Money crosses activity boundaries as decimal strings; it is summed with `Decimal`.

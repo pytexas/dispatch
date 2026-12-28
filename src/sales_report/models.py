@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 
@@ -67,6 +67,9 @@ class SalesTotals:
         other_revenue_total: Donation and merch revenue paid so far.
         fee_revenue_week: Order fees (service, payment, shipping) paid in the week.
         fee_revenue_total: Order fees paid so far.
+        other_tickets_sold: Conference tickets paid so far that are neither early
+            bird nor regular (Student, Organizer, Sponsor, ...), by ticket type.
+            Defaults to empty so older workflow histories still decode.
     """
 
     tickets_sold_in_week: int
@@ -78,6 +81,7 @@ class SalesTotals:
     other_revenue_total: str
     fee_revenue_week: str
     fee_revenue_total: str
+    other_tickets_sold: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
