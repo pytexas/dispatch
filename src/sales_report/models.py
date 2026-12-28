@@ -59,8 +59,11 @@ class SalesTotals:
 
     Attributes:
         tickets_sold_in_week: Conference tickets (Tickets quota items) paid in the week.
-        regular_individual_sold: Regular individual tickets paid so far.
-        regular_corporate_sold: Regular corporate tickets paid so far.
+        individual_sold: Conference tickets paid so far that are no other type here,
+            early bird, Friends of PyTexas, Speaker, Sponsor, and Organizer included.
+        corporate_sold: Corporate tickets paid so far, early bird included.
+        student_sold: Student tickets paid so far.
+        under_18_sold: Under 18 tickets paid so far.
         ticket_revenue_week: Admission item revenue paid in the week.
         other_revenue_week: Donation and merch revenue paid in the week.
         ticket_revenue_total: Admission item revenue paid so far.
@@ -70,8 +73,10 @@ class SalesTotals:
     """
 
     tickets_sold_in_week: int
-    regular_individual_sold: int
-    regular_corporate_sold: int
+    individual_sold: int
+    corporate_sold: int
+    student_sold: int
+    under_18_sold: int
     ticket_revenue_week: str
     other_revenue_week: str
     ticket_revenue_total: str

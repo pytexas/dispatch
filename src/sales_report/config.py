@@ -19,15 +19,16 @@ TUTORIALS_QUOTA = "Tutorials"
 NETWORK_EVENT_QUOTA = "Network Event"
 APPRECIATION_EVENT_QUOTA = "Thank You Event Tickets"
 
-# Regular tickets have no quota of their own (they draw from the Tickets pool)
-REGULAR_INDIVIDUAL_ITEMS = (
-    "Individual - In Person",
-    "Individual - In Person - Tutorials bundle",
-)
-REGULAR_CORPORATE_ITEMS = (
+# Conference ticket types by pretix item name; every other item in the Tickets quota
+# (Friends of PyTexas, Speaker, Sponsor, Organizer, ...) is reported as Individual
+CORPORATE_ITEMS = (
+    "Corporate Early Bird - In Person",
+    "Corporate Early Bird - In Person - Tutorials bundle",
     "Corporate - In Person",
     "Corporate - In Person - Tutorials bundle",
 )
+STUDENT_ITEMS = ("Student", "Student - Tutorials bundle")
+UNDER_18_ITEMS = ("Under 18",)
 
 
 @dataclass(frozen=True)

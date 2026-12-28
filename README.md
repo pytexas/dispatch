@@ -99,7 +99,7 @@ It shows:
 
 - Conference tickets X/Y (the "Tickets" quota) and days until the conference (from the pretix event's start date, Apr 16 for 2027).
 - Early bird individual and corporate X/Y (the "Individual EB - CAP" and "Corporate EB - CAP" quotas).
-- Regular individual and corporate tickets sold (no quota of their own; they share the Tickets pool).
+- Conference tickets sold by type: Individual, Corporate, Student, and Under 18, early bird included, adding up to the conference total. Individual is everything else in the "Tickets" quota, including Friends of PyTexas, Speaker, Sponsor, and Organizer tickets; the footer says so.
 - Tutorials, Network Event, and Appreciation X/Y (the "Tutorials", "Network Event", and "Thank You Event Tickets" quotas).
 - Conference tickets sold last week.
 - Money last week and so far: gross revenue first, then tickets, donations and merch, and fees (when there are any) in parentheses.

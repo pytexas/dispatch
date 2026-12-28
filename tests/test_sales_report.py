@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -71,8 +72,9 @@ def _summarize(orders: Sequence[Mapping[str, object]]) -> SalesTotals:
         orders,
         admission_item_ids={CONFERENCE, TUTORIAL},
         conference_item_ids={CONFERENCE},
-        regular_individual_ids=set(),
-        regular_corporate_ids=set(),
+        corporate_ids=set(),
+        student_ids=set(),
+        under_18_ids=set(),
         week_start=WEEK_START,
         week_end=WEEK_END,
     )
@@ -221,24 +223,34 @@ class TestSummarizeOrders:
         assert totals.other_revenue_total == "10.00"
         assert totals.tickets_sold_in_week == 0
 
-    def test_counts_regular_individual_and_corporate_sold_so_far(self) -> None:
+    def test_conference_tickets_that_are_no_other_type_count_as_individual(self) -> None:
+        # 5 and 6 are any two other types, such as Individual and Sponsor
         orders = [
-            _order(paid="2026-12-01T18:00:00+00:00", positions=[(5, "99.00"), (6, "399.00")]),
-            _order(paid="2026-12-16T18:00:00+00:00", positions=[(5, "99.00"), (7, "449.00")]),
+            _order(
+                paid="2026-12-01T18:00:00+00:00",
+                positions=[(5, "99.00"), (6, "0.00"), (7, "399.00"), (TUTORIAL, "50.00")],
+            ),
+            _order(
+                paid="2026-12-16T18:00:00+00:00",
+                positions=[(5, "99.00"), (7, "449.00"), (8, "30.00"), (9, "0.00")],
+            ),
         ]
 
         totals = summarize_orders(
             orders,
-            admission_item_ids={5, 6, 7},
-            conference_item_ids={5, 6, 7},
-            regular_individual_ids={5},
-            regular_corporate_ids={6, 7},
+            admission_item_ids={5, 6, 7, 8, 9, TUTORIAL},
+            conference_item_ids={5, 6, 7, 8, 9},
+            corporate_ids={7},
+            student_ids={8},
+            under_18_ids={9},
             week_start=WEEK_START,
             week_end=WEEK_END,
         )
 
-        assert totals.regular_individual_sold == 2
-        assert totals.regular_corporate_sold == 2
+        assert totals.individual_sold == 3
+        assert totals.corporate_sold == 2
+        assert totals.student_sold == 1
+        assert totals.under_18_sold == 1
 
     def test_counts_order_fees_but_not_canceled_ones(self) -> None:
         fees = [
@@ -268,8 +280,10 @@ def _figures() -> SalesFigures:
         appreciation_event=QuotaCount(sold=4, size=75),
         totals=SalesTotals(
             tickets_sold_in_week=11,
-            regular_individual_sold=0,
-            regular_corporate_sold=1,
+            individual_sold=8,
+            corporate_sold=1,
+            student_sold=2,
+            under_18_sold=1,
             ticket_revenue_week="1235.00",
             other_revenue_week="40.00",
             ticket_revenue_total="2470.50",
@@ -292,7 +306,7 @@ class TestFormatSalesReportEmbed:
         assert embed.description == "Conference tickets: 12/275\nDays until conference: 116"
         assert [(field.name, field.value, field.inline) for field in embed.fields] == [
             ("Early bird", "Individual: 7/50\nCorporate: 0/25", True),
-            ("Regular", "Individual: 0 sold\nCorporate: 1 sold", True),
+            ("Tickets sold", "Individual: 8\nCorporate: 1\nStudent: 2\nUnder 18: 1", True),
             ("Events", "Tutorials: 20/230\nNetwork Event: 11/201\nAppreciation: 4/75", True),
             ("Sold last week", "11 conference tickets", False),
             (
@@ -306,11 +320,28 @@ class TestFormatSalesReportEmbed:
                 True,
             ),
         ]
-        assert embed.footer.text == "pretix: paid orders only"
+        assert embed.footer.text == (
+            "Individual includes Friends of PyTexas, Speakers, Sponsors, and Organizer tickets\n"
+            "pretix: paid orders only"
+        )
+
+    def test_one_ticket_sold_last_week_is_singular(self) -> None:
+        figures = _figures()
+        one_sold = replace(figures, totals=replace(figures.totals, tickets_sold_in_week=1))
+
+        [embed] = format_sales_report_embed(one_sold, WEEK_START, WEEK_END).embeds
+
+        [sold] = [field.value for field in embed.fields if field.name == "Sold last week"]
+        assert sold == "1 conference ticket"
 
 
 QUOTAS = [
-    {"id": 100, "name": "Tickets", "size": 275, "items": [CONFERENCE, 20, 21, 30, 31]},
+    {
+        "id": 100,
+        "name": "Tickets",
+        "size": 275,
+        "items": [CONFERENCE, 20, 30, 31, 32, 33, 40, 41, 42, 43],
+    },
     {"id": 101, "name": "Individual EB - CAP", "size": 50, "items": [CONFERENCE]},
     {"id": 102, "name": "Corporate EB - CAP", "size": 25, "items": []},
     {"id": 103, "name": "Tutorials", "size": 230, "items": [TUTORIAL]},
@@ -324,9 +355,18 @@ ITEMS = [
     {"id": DONATION, "name": {"en": "Donation"}, "admission": False},
     {"id": PINS, "name": {"en": "Enamel Pins"}, "admission": False},
     {"id": 20, "name": {"en": "Individual - In Person"}, "admission": True},
-    {"id": 21, "name": {"en": "Individual - In Person - Tutorials bundle"}, "admission": True},
     {"id": 30, "name": {"en": "Corporate - In Person"}, "admission": True},
     {"id": 31, "name": {"en": "Corporate - In Person - Tutorials bundle"}, "admission": True},
+    {"id": 32, "name": {"en": "Corporate Early Bird - In Person"}, "admission": True},
+    {
+        "id": 33,
+        "name": {"en": "Corporate Early Bird - In Person - Tutorials bundle"},
+        "admission": True,
+    },
+    {"id": 40, "name": {"en": "Student"}, "admission": True},
+    {"id": 41, "name": {"en": "Student - Tutorials bundle"}, "admission": True},
+    {"id": 42, "name": {"en": "Under 18"}, "admission": True},
+    {"id": 43, "name": {"en": "Sponsor Tickets"}, "admission": True},
 ]
 
 
@@ -368,7 +408,10 @@ class TestFetchSalesFigures:
             paid="2026-12-16T18:00:00+00:00",
             positions=[(CONFERENCE, "85.00"), (DONATION, "10.00"), (20, "99.00")],
         )
-        old_order = _order(paid="2026-11-16T18:00:00+00:00", positions=[(30, "399.00")])
+        old_order = _order(
+            paid="2026-11-16T18:00:00+00:00",
+            positions=[(30, "399.00"), (32, "345.00"), (41, "55.00"), (42, "0.00"), (43, "0.00")],
+        )
         orders_route = _mock_pretix(
             [_page([week_order], next_url=f"{BASE}/orders/?page=2"), _page([old_order])]
         )
@@ -386,11 +429,13 @@ class TestFetchSalesFigures:
         assert figures.appreciation_event == QuotaCount(sold=5, size=75)
         assert figures.totals == SalesTotals(
             tickets_sold_in_week=2,
-            regular_individual_sold=1,
-            regular_corporate_sold=1,
+            individual_sold=3,
+            corporate_sold=2,
+            student_sold=1,
+            under_18_sold=1,
             ticket_revenue_week="184.00",
             other_revenue_week="10.00",
-            ticket_revenue_total="583.00",
+            ticket_revenue_total="983.00",
             other_revenue_total="10.00",
             fee_revenue_week="0.00",
             fee_revenue_total="0.00",
